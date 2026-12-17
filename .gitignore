@@ -1,0 +1,13 @@
+# Compiled desktop binary
+AeroBound.exe
+*.exe
+
+# WebView2 runtime user data directory
+Microsoft/
+
+# Local export outputs
+exports/
+
+# OS & editor files
+.DS_Store
+Thumbs.db

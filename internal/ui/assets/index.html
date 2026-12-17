@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AeroBound — 飞机总体设计约束分析与界限线图</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <span class="brand-mark">AB</span>
+        <div class="brand-text">
+          <h1>AeroBound</h1>
+          <span class="brand-sub">飞机总体设计约束分析与界限线图</span>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <label class="control-group">
+          <span class="ctrl-label">预设机型</span>
+          <select id="presetSelect" class="ctrl-select"></select>
+        </label>
+
+        <div class="segmented" role="group" aria-label="单位制">
+          <button class="seg-btn active" data-unit="si">SI 公制</button>
+          <button class="seg-btn" data-unit="metric">工程公制</button>
+          <button class="seg-btn" data-unit="imperial">英制</button>
+        </div>
+
+        <div class="segmented" role="group" aria-label="纵轴模式">
+          <button class="seg-btn active" data-yaxis="pw">P/W 功重比</button>
+          <button class="seg-btn" data-yaxis="tw">T/W 推重比</button>
+          <button class="seg-btn" data-yaxis="wp">W/P 功率载荷</button>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btnPinBaseline" class="btn btn-outline" title="固定当前包络线作为对比基线">固定基线</button>
+        <button id="btnSaveJson" class="btn btn-outline" title="保存当前工程参数为 JSON">保存工程</button>
+        <button id="btnLoadJson" class="btn btn-outline" title="导入 JSON 工程文件">导入</button>
+        <input id="fileLoadJson" type="file" accept=".json" hidden />
+
+        <div class="dropdown">
+          <button id="btnExportMenu" class="btn btn-primary">导出 ▾</button>
+          <div id="exportMenu" class="dropdown-menu hidden">
+            <button data-export="svg">矢量图 (.svg)</button>
+            <button data-export="png">高清位图 300 DPI (.png)</button>
+            <button data-export="csv">约束曲线数据表 (.csv)</button>
+            <button data-export="report">计算说明书 (.md)</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main 3-Zone Workbench -->
+    <main class="workbench">
+      <!-- Left Dock: Parametric Inputs -->
+      <aside class="dock dock-left">
+        <div class="dock-header">
+          <span>设计参数</span>
+          <button id="btnRecalc" class="btn-xs">立即求解</button>
+        </div>
+
+        <div class="dock-scroll">
+          <!-- Group 1: Configuration -->
+          <details class="param-group" open>
+            <summary>01 / 飞机与动力构型</summary>
+            <div class="param-grid">
+              <label class="field field-full">
+                <span>方案名称</span>
+                <input id="in_name" type="text" />
+              </label>
+              <label class="field field-full">
+                <span>飞机类别（空重回归）</span>
+                <select id="in_category">
+                  <option value="ga_single">通用航空（单发）</option>
+                  <option value="ga_twin">通用航空（双发）</option>
+                  <option value="agricultural">农用飞机</option>
+                  <option value="twin_turboprop">双发涡桨飞机</option>
+                  <option value="business_jet">公务机（喷气）</option>
+                  <option value="jet_transport">喷气干线/支线客机</option>
+                  <option value="uav_sailplane">长航时无人机 / 动力滑翔机</option>
+                </select>
+              </label>
+              <label class="field field-full">
+                <span>动力装置类型</span>
+                <select id="in_engine">
+                  <option value="piston_na">活塞（自然吸气 · Gagg-Farrar）</option>
+                  <option value="piston_turbo">活塞（涡轮增压）</option>
+                  <option value="turboprop">涡桨发动机（σ^0.7）</option>
+                  <option value="turbofan">涡扇 / 涡喷发动机（σ^0.7）</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>发动机台数</span>
+                <input id="in_num_engines" type="number" min="1" max="4" step="1" />
+              </label>
+              <label class="field">
+                <span>着陆适航标准</span>
+                <select id="in_landing_rule">
+                  <option value="far23">FAR 23（通航）</option>
+                  <option value="far25">FAR 25（运输/公务）</option>
+                </select>
+              </label>
+              <label class="field" id="wrap_crit_alt">
+                <span>增压临界高度 <em data-u="alt">m</em></span>
+                <input id="in_critical_alt_m" type="number" step="100" />
+              </label>
+              <label class="field">
+                <span>巡航油门系数</span>
+                <input id="in_cruise_throttle" type="number" min="0.4" max="1.0" step="0.05" />
+              </label>
+            </div>
+          </details>
+
+          <!-- Group 2: Mission & Weights -->
+          <details class="param-group" open>
+            <summary>02 / 任务剖面与重量估算</summary>
+            <div class="param-grid">
+              <label class="field">
+                <span>有效载荷 <em data-u="mass">kg</em></span>
+                <input id="in_payload_kg" type="number" step="10" />
+              </label>
+              <label class="field">
+                <span>机组重量 <em data-u="mass">kg</em></span>
+                <input id="in_crew_kg" type="number" step="5" />
+              </label>
+              <label class="field">
+                <span>巡航速度 <em data-u="speed">m/s</em></span>
+                <input id="in_cruise_speed_ms" type="number" step="1" />
+              </label>
+              <label class="field">
+                <span>巡航高度 <em data-u="alt">m</em></span>
+                <input id="in_cruise_alt_m" type="number" step="100" />
+              </label>
+              <label class="field">
+                <span>设计航程 <em data-u="range">km</em></span>
+                <input id="in_range_km" type="number" step="50" />
+              </label>
+              <label class="field">
+                <span>待机时间 <em>min</em></span>
+                <input id="in_loiter_min" type="number" step="5" />
+              </label>
+              <label class="field">
+                <span id="lbl_sfc">耗油率 SFC <em>kg/(kW·h)</em></span>
+                <input id="in_sfc" type="number" step="0.005" />
+              </label>
+              <label class="field" id="wrap_eta_cr">
+                <span>巡航桨效 ηp</span>
+                <input id="in_prop_eff_cruise" type="number" min="0.4" max="0.95" step="0.01" />
+              </label>
+              <label class="field" id="wrap_eta_to">
+                <span>起飞桨效 ηp,TO</span>
+                <input id="in_prop_eff_takeoff" type="number" min="0.3" max="0.90" step="0.01" />
+              </label>
+              <label class="field">
+                <span>着陆重量比 WL/W0</span>
+                <input id="in_landing_wt_ratio" type="number" min="0.6" max="1.0" step="0.02" />
+              </label>
+            </div>
+          </details>
+
+          <!-- Group 3: Aerodynamics -->
+          <details class="param-group" open>
+            <summary>03 / 气动极曲线与增升</summary>
+            <div class="param-grid">
+              <label class="field">
+                <span>展弦比 AR</span>
+                <input id="in_aspect_ratio" type="number" step="0.1" />
+              </label>
+              <label class="field">
+                <span>零升阻力 CD0</span>
+                <input id="in_cd0" type="number" step="0.001" />
+              </label>
+              <label class="field">
+                <span>Oswald 效率 e</span>
+                <input id="in_oswald_e" type="number" step="0.01" />
+              </label>
+              <label class="field field-check">
+                <input id="in_auto_oswald" type="checkbox" />
+                <span>Raymer 自动估算 e</span>
+              </label>
+              <label class="field">
+                <span>CLmax（起飞）</span>
+                <input id="in_cl_max_takeoff" type="number" step="0.05" />
+              </label>
+              <label class="field">
+                <span>CLmax（着陆）</span>
+                <input id="in_cl_max_landing" type="number" step="0.05" />
+              </label>
+              <label class="field">
+                <span>起飞滑跑 CL,TO</span>
+                <input id="in_cl_takeoff" type="number" step="0.05" />
+              </label>
+              <label class="field">
+                <span>起飞增阻 ΔCD0</span>
+                <input id="in_delta_cd0_takeoff" type="number" step="0.002" />
+              </label>
+              <label class="field">
+                <span>跑道摩擦系数 μ</span>
+                <input id="in_runway_mu" type="number" step="0.005" />
+              </label>
+            </div>
+          </details>
+
+          <!-- Group 4: Performance Constraints -->
+          <details class="param-group" open>
+            <summary>04 / 飞行性能约束指标</summary>
+            <div class="param-grid">
+              <label class="field">
+                <span>失速速度 Vs <em data-u="speed">m/s</em></span>
+                <input id="in_stall_speed_ms" type="number" step="0.5" />
+              </label>
+              <label class="field">
+                <span>起飞滑跑 STO <em data-u="dist">m</em></span>
+                <input id="in_takeoff_dist_m" type="number" step="10" />
+              </label>
+              <label class="field">
+                <span>着陆距离 SL <em data-u="dist">m</em></span>
+                <input id="in_landing_dist_m" type="number" step="10" />
+              </label>
+              <label class="field">
+                <span>海平面爬升率 Vv <em>m/s</em></span>
+                <input id="in_climb_rate_ms" type="number" step="0.2" />
+              </label>
+              <label class="field">
+                <span>实用升限 Hceil <em data-u="alt">m</em></span>
+                <input id="in_ceiling_alt_m" type="number" step="200" />
+              </label>
+              <label class="field">
+                <span>盘旋过载 n</span>
+                <input id="in_turn_load_factor" type="number" min="1.0" max="4.0" step="0.05" />
+              </label>
+              <label class="field">
+                <span>盘旋速度 <em data-u="speed">m/s</em></span>
+                <input id="in_turn_speed_ms" type="number" step="2" />
+              </label>
+              <label class="field">
+                <span>盘旋高度 <em data-u="alt">m</em></span>
+                <input id="in_turn_alt_m" type="number" step="200" />
+              </label>
+              <label class="field field-check">
+                <input id="in_enable_oei" type="checkbox" />
+                <span>启用一发失效 (OEI)</span>
+              </label>
+              <label class="field">
+                <span>OEI 爬升梯度</span>
+                <input id="in_oei_gradient" type="number" step="0.002" />
+              </label>
+            </div>
+          </details>
+        </div>
+      </aside>
+
+      <!-- Center Canvas: Matching Chart -->
+      <section class="canvas-zone">
+        <div class="chart-toolbar">
+          <div class="toolbar-left">
+            <span id="chartStatusBadge" class="status-badge">就绪</span>
+            <span id="cursorReadout" class="cursor-readout">移动光标查看坐标 · 点击/拖拽选点（按住 Shift 吸附包络线）</span>
+          </div>
+          <div class="toolbar-right">
+            <button id="btnResetPoint" class="btn-xs" title="恢复为自动求解的最小推重比/功重比最优点">恢复最优点</button>
+            <button id="btnResetZoom" class="btn-xs" title="重置视图缩放 (双击画布)">重置视图</button>
+          </div>
+        </div>
+
+        <div id="chartContainer" class="chart-container">
+          <svg id="matchingChart" class="matching-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+
+        <div id="curveToggleBar" class="curve-toggle-bar"></div>
+      </section>
+
+      <!-- Right Dock: Design Point Readout & Sizing Closure -->
+      <aside class="dock dock-right">
+        <div class="dock-header">
+          <span>总体参数闭合结果</span>
+          <span id="pointModeTag" class="mode-tag">自动最优点</span>
+        </div>
+
+        <div class="dock-scroll">
+          <!-- Diagnostics -->
+          <div id="diagBox" class="diag-box hidden"></div>
+
+          <!-- Primary KPIs -->
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">最大起飞重量 W0</div>
+              <div class="kpi-value" id="kpi_w0">—</div>
+              <div class="kpi-sub" id="kpi_w0_sub">—</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label" id="kpi_prop_label">海平面所需功率 PSL</div>
+              <div class="kpi-value" id="kpi_prop">—</div>
+              <div class="kpi-sub" id="kpi_prop_sub">—</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">机翼面积 S</div>
+              <div class="kpi-value" id="kpi_s">—</div>
+              <div class="kpi-sub" id="kpi_ws_sub">—</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">翼展 b / 弦长 c̄</div>
+              <div class="kpi-value" id="kpi_b">—</div>
+              <div class="kpi-sub" id="kpi_c_sub">—</div>
+            </div>
+          </div>
+
+          <!-- Baseline Delta Card -->
+          <div id="baselineDeltaCard" class="panel-card hidden">
+            <div class="panel-title">对比基线差值 (Δ 当前 − 基线)</div>
+            <div id="baselineDeltaBody" class="kv-list"></div>
+          </div>
+
+          <!-- Weight Breakdown -->
+          <div class="panel-card">
+            <div class="panel-title">重量分量与气动收敛</div>
+            <div id="weightBreakdown" class="kv-list"></div>
+          </div>
+
+          <!-- Per-Constraint Margins -->
+          <div class="panel-card">
+            <div class="panel-title">设计点约束裕度校核</div>
+            <table class="margin-table">
+              <thead>
+                <tr>
+                  <th>约束</th>
+                  <th class="num">需求</th>
+                  <th class="num">裕度 Δ</th>
+                  <th class="num">状态</th>
+                </tr>
+              </thead>
+              <tbody id="marginTableBody"></tbody>
+            </table>
+          </div>
+
+          <!-- Reference Aircraft Comparison -->
+          <div id="refCompareCard" class="panel-card hidden">
+            <div class="panel-title">真实机型参考基准</div>
+            <div id="refCompareBody" class="kv-list"></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
